@@ -9,6 +9,7 @@ const ICONS = {
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>',
   chevR: '<path d="m9 18 6-6-6-6"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 };
 const SOURCE = { email: ["mail", "Gmail"], sms: ["sms", "Bank SMS"] };
@@ -114,6 +115,24 @@ function shortDate(iso, todayIso) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const bold = (text, tone) => h("b", { class: tone }, text);
 const money = (role, paise, tone) => h("b", { class: tone, "data-num": role, "data-val": paise }, inr(paise));
+
+// Status categories: one shape and colour each, used by the strip stamps, the ledger tags and the row marker.
+function rowCat(r) {
+  if (r.alert) return "loss";
+  if (r.cancelled || r.state === "ended") return "gain";
+  if (r.state === "trial") return "trial";
+  if (r.state === "stopped") return "bill";
+  if (r.tone === "loss") return "loss";
+  if (r.usage === "unknown") return "review";
+  return r.category === "service" ? "active" : "bill";
+}
+function calCat(c) {
+  if (c.kind === "credits") return "loss";
+  if (c.state === "trial") return "trial";
+  if (c.loss) return "loss";
+  if (c.usage === "unknown") return "review";
+  return c.category === "service" ? "active" : "bill";
+}
 
 // ---------------------------------------------------------------- data
 
@@ -261,7 +280,7 @@ function strip(snap) {
         {},
         h(
           "button",
-          { class: "chip" + (c.loss ? " loss" : ""), type: "button", "data-key": c.key, title: text, "aria-label": text, onclick: () => c.key && focusRow(c.key, true) },
+          { class: "chip cat-" + calCat(c), type: "button", "data-key": c.key, title: text, "aria-label": text, onclick: () => c.key && focusRow(c.key, true) },
           h("span", { class: "nm" }, c.name),
           tag && h("span", { class: "tag" }, tag),
           h("span", { class: "money" }, inr(c.amount, c.approx)),
@@ -290,7 +309,7 @@ function strip(snap) {
   requestAnimationFrame(edges);
   return h(
     "section",
-    { class: "reveal", "aria-labelledby": "strip-h" },
+    { class: "block block-strip reveal", "aria-labelledby": "strip-h" },
     h("div", { class: "section-head" }, h("h2", { id: "strip-h" }, "Next 30 days"), none ? h("p", { class: "note" }, "Nothing is due in the next 30 days.") : h("div", { class: "strip-nav" }, prev, next)),
     scroller,
   );
@@ -303,7 +322,7 @@ function sourceIcons(row) {
     { class: "c-src" },
     row.sources.map((s) => {
       const [ic, label] = SOURCE[s] || ["mail", s];
-      return h("span", { title: label }, icon(ic), h("span", { class: "vh" }, label));
+      return h("span", { class: "src src-" + s, title: label }, icon(ic), h("span", { class: "vh" }, label));
     }),
   );
 }
@@ -342,21 +361,21 @@ function panel(row) {
 }
 
 function ledgerRow(row, snapToday) {
-  const tone = row.cancelled ? "gain" : row.tone;
+  const cat = rowCat(row);
   const err = state.rowError[row.key];
   return h(
     "li",
     {
-      class: "row" + (tone === "loss" ? " is-loss" : "") + (row.cancelled ? " is-cancelled" : ""),
+      class: "row cat-" + cat + (cat === "loss" ? " is-loss" : "") + (row.cancelled ? " is-cancelled" : ""),
       "data-key": row.key,
       tabindex: "-1",
       onkeydown: rowKey(row),
     },
-    h("div", { class: "c-name" }, h("span", { class: "t" }, row.name), row.kind !== "sub" && h("span", { class: "kind" }, row.kind === "trial" ? "Trial" : "AutoPay")),
+    h("div", { class: "c-name" }, h("span", { class: "mk", "aria-hidden": "true" }), h("span", { class: "t" }, row.name), row.kind !== "sub" && h("span", { class: "kind cat-trial" }, row.kind === "trial" ? "Trial" : "AutoPay")),
     h("div", { class: "c-meta" }, sourceIcons(row), h("span", { class: "c-cad" }, row.cadence), row.last_charge && h("span", { class: "c-last num" }, shortDate(row.last_charge, snapToday))),
     h("div", { class: "c-amt money", "aria-label": "Amount" }, row.amount ? inr(row.amount, row.approx) : "needs a price"),
     h("div", { class: "c-year money" }, row.amount ? inr(row.yearly, row.approx) : "-"),
-    h("div", { class: "c-status " + tone }, row.cancelled ? (row.state === "ended" ? `Cancelled, ${inr(row.saved)} saved` : "Cancelled, watching for a charge") : row.status),
+    h("div", { class: "c-status" }, h("span", { class: "st" }, row.cancelled && !row.alert ? (row.state === "ended" ? `Cancelled, ${inr(row.saved)} saved` : "Cancelled, watching for a charge") : cat === "review" ? "No usage: review" : row.status)),
     h("div", { class: "c-act" }, actions(row)),
     state.open === row.key && !row.cancelled ? panel(row) : null,
     err && h("p", { class: "err", role: "alert" }, err),
@@ -384,6 +403,7 @@ function togglePanel(key) {
   const apply = () => {
     state.open = closing ? null : key;
     renderRows();
+    syncFocus();
     const row = rowEl(key);
     if (closing) return row?.focus();
     play(row?.querySelector(".panel"), [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], T.med());
@@ -478,9 +498,12 @@ function render() {
       placeholder: "Filter, press /",
       autocomplete: "off",
       value: state.filter,
+      onfocus: () => syncFocus(),
+      onblur: () => setTimeout(syncFocus, 0),
       oninput: (e) => {
         state.filter = e.target.value;
         updateRows();
+        syncFocus();
       },
       onkeydown: (e) => {
         if (e.key === "ArrowDown") {
@@ -489,6 +512,7 @@ function render() {
         } else if (e.key === "Escape" && state.filter) {
           state.filter = e.target.value = "";
           updateRows();
+          syncFocus();
         }
       },
     }),
@@ -504,19 +528,22 @@ function render() {
         h(
           "div",
           { class: "top-end" },
-          h("span", {}, state.staticMode && snap.demo ? "Demo: synthetic data, no real person. " : "", `As of ${shortDate(snap.today, "1900-01-01")}`),
+          h("span", {}, `As of ${shortDate(snap.today, "1900-01-01")}`),
           !state.staticMode && h("button", { class: "btn btn-quiet", type: "button", onclick: load }, icon("refresh"), "Reload"),
+          helpButton(),
         ),
       ),
     ),
     h(
       "main",
       { class: "wrap" },
-      h("h1", { class: "sentence" }, sentence(s)),
+      snap.demo && demoBar(),
+      (snap.demo || state.staticMode) && hero(state.staticMode ? "static" : "demo"),
+      h("section", { class: "block block-summary reveal", "aria-labelledby": "sum-h" }, h("div", { class: "section-head" }, h("h2", { id: "sum-h" }, "Summary")), h("h1", { class: "sentence" }, sentence(s))),
       strip(snap),
       h(
         "section",
-        { class: "ledger-wrap reveal", id: "ledger", "aria-labelledby": "ledger-h" },
+        { class: "block block-ledger ledger-wrap reveal", id: "ledger", "aria-labelledby": "ledger-h" },
         h("div", { class: "section-head" }, h("h2", { id: "ledger-h" }, "Ledger, by cost per year"), filter),
         note,
         h(
@@ -532,6 +559,8 @@ function render() {
   tweenSentence();
   setupReveal();
   onScroll();
+  syncFocus();
+  maybeStartTour();
 }
 
 // Browsers without scroll-driven animations get a class-only IntersectionObserver reveal.
@@ -567,11 +596,12 @@ function commandBlock(text) {
 function shell(...inner) {
   const app = document.getElementById("app");
   app.setAttribute("aria-busy", "false");
-  app.replaceChildren(h("header", { class: "top" }, h("div", { class: "top-in" }, h("span", { class: "mark" }, "subwatch"))), h("main", { class: "wrap" }, ...inner));
+  app.replaceChildren(h("header", { class: "top" }, h("div", { class: "top-in" }, h("span", { class: "mark" }, "subwatch"), helpButton())), h("main", { class: "wrap" }, ...inner));
 }
 
 function renderEmpty() {
   shell(
+    hero("empty"),
     h(
       "section",
       { class: "card" },
@@ -579,10 +609,11 @@ function renderEmpty() {
       h("p", {}, "subwatch reads your exports on this machine. Import your Gmail history (Google Takeout, Mail only) and your bank SMS (SMS Backup & Restore, XML or CSV), then reload."),
       commandBlock('subwatch scan "All mail Including Spam and Trash.mbox"'),
       commandBlock("subwatch scan path/to/sms-backup-folder"),
-      h("p", {}, "Or look around first on made-up data: ", h("code", {}, "subwatch demo")),
-      h("button", { class: "btn btn-solid", type: "button", onclick: load }, icon("refresh"), "Reload"),
+      h("p", {}, "Or look around first on made-up data. Nothing you do there is saved."),
+      h("div", { class: "actions" }, h("button", { class: "btn btn-solid", type: "button", onclick: startDemo }, "Try it with demo data"), h("button", { class: "btn", type: "button", onclick: load }, icon("refresh"), "Reload")),
     ),
   );
+  maybeStartTour();
 }
 
 function renderError(e) {
@@ -594,9 +625,315 @@ function renderError(e) {
   shell(h("section", { class: "card", role: "alert" }, h("h1", {}, text[0]), h("p", {}, text[1]), h("button", { class: "btn btn-solid", type: "button", onclick: load }, icon("refresh"), "Try again")));
 }
 
+// ---------------------------------------------------------------- demo data
+
+async function startDemo() {
+  try {
+    state.snap = await api("/api/demo", {});
+    state.nums = {};
+    endTour(false);
+    swap(render, true);
+  } catch (e) {
+    renderError(e);
+  }
+}
+
+const helpButton = () =>
+  h("button", { class: "btn btn-quiet btn-icon", type: "button", "aria-label": "How to use subwatch", title: "How to use", onclick: () => startTour(true) }, icon("help"));
+
+// welcome hero: before anything is imported, in demo mode, and on the Pages demo
+function hero(mode) {
+  const line = {
+    empty: "subwatch reads your Gmail export and bank SMS on this machine, finds every subscription and free trial, and tells you what each one costs a year.",
+    demo: "This is made-up data. Look at what turns paid this week, then cancel something and watch the yearly saving change.",
+    static: "A demo on made-up data. subwatch reads your Gmail export and bank SMS on your own machine and finds what is quietly charging you.",
+  }[mode];
+  const go = (sel) => () => document.querySelector(sel)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  const a = mode === "empty"
+    ? h("button", { class: "btn btn-solid", type: "button", onclick: startDemo }, "Try it with demo data")
+    : h("button", { class: "btn btn-solid", type: "button", onclick: go(".block-strip") }, "See the next 30 days");
+  const b = mode === "demo"
+    ? h("button", { class: "btn", type: "button", onclick: () => startTour(true, true) }, "Use my data")
+    : h("button", { class: "btn", type: "button", onclick: () => startTour(true) }, "How it works");
+  return h(
+    "section",
+    { class: "hero", "aria-labelledby": "hero-h" },
+    h("div", { class: "hero-stamp", "aria-hidden": "true" }, h("span", {}, "subwatch"), h("small", {}, "checked · every rupee")),
+    h("p", { class: "hero-brand" }, "subwatch"),
+    h("h2", { class: "hero-mark", id: "hero-h" }, "Where is your ", h("em", {}, "₹"), " going?"),
+    h("p", { class: "hero-line" }, line),
+    h("div", { class: "hero-cta" }, a, b),
+    h(
+      "div",
+      { class: "hero-tags", "aria-hidden": "true" },
+      h("span", { class: "ht ht-trial" }, "Trial ends Tue · ₹399"),
+      h("span", { class: "ht ht-loss" }, "Unused 4 months · ₹649"),
+      h("span", { class: "ht ht-gain" }, "Cancelled · ₹23,598 a year"),
+    ),
+  );
+}
+
+function demoBar() {
+  return h(
+    "div",
+    { class: "demo-bar" },
+    h("span", {}, "Demo data. Nothing here is yours. "),
+    h("button", { class: "linkish", type: "button", onclick: () => startTour(true, true) }, "Use my data", icon("chevR")),
+  );
+}
+
+// ---------------------------------------------------------------- focus mode
+
+let activeEl = null;
+function focusOn(el) {
+  if (activeEl && activeEl !== el) activeEl.classList.remove("is-active");
+  activeEl = el;
+  el.classList.add("is-active");
+  document.body.classList.add("focus-on");
+}
+function clearFocus() {
+  activeEl?.classList.remove("is-active");
+  activeEl = null;
+  document.body.classList.remove("focus-on");
+}
+// One place decides what is being used: a tour step, an open cancel panel, or a search with text.
+function syncFocus() {
+  const filter = document.getElementById("filter");
+  let el = null;
+  if (tour.on && tour.block) el = tour.block;
+  else if (state.open) el = rowEl(state.open)?.closest(".block");
+  else if (filter && document.activeElement === filter && state.filter.trim()) el = filter.closest(".block");
+  if (el) focusOn(el);
+  else clearFocus();
+}
+// Clicking the dimmed area leaves focus mode (and ends a tour).
+document.addEventListener(
+  "click",
+  (e) => {
+    if (!document.body.classList.contains("focus-on")) return;
+    if (!e.target.closest?.(".wrap > .block:not(.is-active)")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (tour.on) return endTour(true);
+    if (state.open) togglePanel(state.open);
+    document.activeElement?.blur?.();
+    syncFocus();
+  },
+  true,
+);
+
+// ---------------------------------------------------------------- tour
+
+const tour = { on: false, i: 0, steps: [], pop: null, target: null, block: null, opener: null };
+const TOUR_KEY = "subwatch-tour";
+const tourSeen = () => {
+  try {
+    return localStorage.getItem(TOUR_KEY) === "done";
+  } catch {
+    return false;
+  }
+};
+const markSeen = () => {
+  try {
+    localStorage.setItem(TOUR_KEY, "done");
+  } catch {}
+};
+
+function tourSteps() {
+  const live = !state.staticMode;
+  const first = document.querySelector(".row");
+  const act = document.querySelector('.row .btn[aria-expanded]');
+  return [
+    { sel: ".sentence", title: "One sentence, your month", text: "What you pay each month, how many things it covers and which trials are about to turn paid. Red is money leaving. Green is a cancel that held." },
+    { sel: ".strip-scroll", title: "The next 30 days", text: "A stamp lands on the day a charge or trial end is due. Red ones are the ones to deal with. Click a stamp to jump to its row." },
+    { el: first, title: "The ledger", text: "Every subscription found, biggest yearly cost first. Via shows where it was seen: Gmail or bank SMS. Red amounts are unused or about to convert." },
+    {
+      el: act,
+      title: "Cancel, with the steps",
+      text: live
+        ? "Cancel shows the manage link and the steps. Cancel with the service first, then confirm here so subwatch watches for a charge and counts the saving."
+        : "Cancel shows the manage link and the steps. On this demo page the buttons are off. In the app they record your decision.",
+    },
+    { sel: "#filter", title: "Filter and keys", text: "Press / to filter by name. Arrow keys move between rows, Enter opens Cancel and Esc closes it." },
+    { final: true, title: "Now your own data", text: "Import your exports, then open the dashboard:", cmds: ['subwatch scan "All mail Including Spam and Trash.mbox"', "subwatch scan path/to/sms-backup-folder", "subwatch ui"] },
+  ]
+    .map((st) => ({ ...st, target: st.final ? null : st.el || document.querySelector(st.sel) }))
+    .filter((st) => st.final || st.target);
+}
+
+function maybeStartTour() {
+  if (tour.on || tourSeen() || location.hash.includes("notour")) return;
+  setTimeout(() => !tour.on && startTour(false), 500);
+}
+
+function startTour(fromHelp, toEnd = false) {
+  if (tour.on) endTour(false);
+  tour.opener = document.activeElement;
+  tour.on = true;
+  document.body.classList.add("tour-on");
+  if (state.snap?.empty) {
+    tour.steps = [{ final: true, offer: true, title: "Start with demo data?", text: "There is nothing to show yet. The demo is a made-up person's mail and SMS. Everything you do in it is thrown away when you close subwatch." }];
+  } else tour.steps = tourSteps();
+  tour.i = toEnd ? tour.steps.length - 1 : 0;
+  tour.pop = h("div", { class: "tour-pop", role: "dialog", "aria-modal": "true", "aria-labelledby": "tour-t", "aria-describedby": "tour-d" });
+  document.body.append(tour.pop);
+  showStep();
+}
+
+function showStep() {
+  const st = tour.steps[tour.i];
+  tour.target?.classList.remove("tour-target");
+  tour.target = st.target || null;
+  tour.block = tour.target?.closest(".block") || null;
+  tour.target?.classList.add("tour-target");
+  const last = tour.i === tour.steps.length - 1;
+  tour.pop.classList.toggle("center", !st.target);
+  const dots = h("div", { class: "dots", "aria-hidden": "true" }, tour.steps.map((_, k) => h("span", { class: "dot" + (k === tour.i ? " on" : "") })));
+  tour.pop.replaceChildren(
+    h("h2", { id: "tour-t" }, st.title),
+    h("p", { id: "tour-d" }, st.text),
+    ...(st.cmds || []).map((c) => commandBlock(c)),
+    h("div", { class: "tour-foot" }, dots, h("span", { class: "vh" }, `Step ${tour.i + 1} of ${tour.steps.length}`),
+      h("div", { class: "actions" },
+        st.offer ? null : h("button", { class: "btn btn-quiet", type: "button", onclick: () => endTour(true) }, "Skip"),
+        tour.i > 0 && h("button", { class: "btn", type: "button", onclick: () => go(-1) }, "Back"),
+        st.offer
+          ? h("button", { class: "btn btn-solid", type: "button", "data-next": "", onclick: startDemo }, "Try demo data")
+          : h("button", { class: "btn btn-solid", type: "button", "data-next": "", onclick: () => (last ? endTour(true) : go(1)) }, last ? "Done" : "Next"),
+        st.offer && h("button", { class: "btn btn-quiet", type: "button", onclick: () => endTour(true) }, "Not now"),
+      ),
+    ),
+  );
+  syncFocus();
+  if (tour.target) tour.target.scrollIntoView({ block: innerWidth < 700 ? "start" : "center", behavior: reduced() ? "auto" : "smooth" });
+  placeTour();
+  play(tour.pop, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], T.med());
+  tour.pop.querySelector("[data-next]")?.focus({ preventScroll: true });
+}
+
+const go = (d) => {
+  tour.i = Math.max(0, Math.min(tour.steps.length - 1, tour.i + d));
+  showStep();
+};
+
+// Beside the target, never over it; a bottom sheet on narrow screens.
+function placeTour() {
+  const pop = tour.pop;
+  if (!pop) return;
+  pop.classList.toggle("sheet", innerWidth < 700);
+  if (innerWidth < 700 || !tour.target) {
+    pop.style.left = pop.style.top = "";
+    return;
+  }
+  const r = tour.target.getBoundingClientRect();
+  const w = pop.offsetWidth, h2 = pop.offsetHeight, m = 14, top0 = 72;
+  const fits = (l, t) => l >= 8 && t >= top0 && l + w <= innerWidth - 8 && t + h2 <= innerHeight - 8;
+  const clampL = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+  const options = [
+    [clampL, r.bottom + m],
+    [clampL, r.top - h2 - m],
+    [r.right + m, Math.max(top0, r.top)],
+    [r.left - w - m, Math.max(top0, r.top)],
+  ];
+  const [l, t] = options.find(([a, b]) => fits(a, b)) || [clampL, Math.max(top0, Math.min(innerHeight - h2 - 8, r.bottom + m))];
+  pop.style.left = `${Math.round(l)}px`;
+  pop.style.top = `${Math.round(t)}px`;
+}
+
+let placing = false;
+const replace = () => tour.on && !placing && ((placing = true), requestAnimationFrame(() => ((placing = false), placeTour())));
+addEventListener("resize", replace);
+addEventListener("scroll", replace, { passive: true });
+
+function endTour(remember) {
+  if (!tour.on) return;
+  tour.on = false;
+  tour.target?.classList.remove("tour-target");
+  tour.target = tour.block = null;
+  tour.pop?.remove();
+  tour.pop = null;
+  document.body.classList.remove("tour-on");
+  if (remember) markSeen();
+  syncFocus();
+  const back = tour.opener && document.contains(tour.opener) ? tour.opener : document.querySelector(".top .btn");
+  back?.focus?.({ preventScroll: true });
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!tour.on) return;
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    endTour(true);
+  } else if (e.key === "ArrowRight") {
+    e.preventDefault();
+    if (tour.i < tour.steps.length - 1) go(1);
+  } else if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    go(-1);
+  } else if (e.key === "Tab") {
+    const f = [...tour.pop.querySelectorAll("button")];
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) (e.preventDefault(), f.at(-1).focus());
+    else if (!e.shiftKey && i === f.length - 1) (e.preventDefault(), f[0].focus());
+  }
+}, true);
+
+// ---------------------------------------------------------------- physical hover
+
+// Tilt and a light sheen follow the pointer on stamps and rows. Fine pointers only, never on prose.
+const physQuery = matchMedia("(hover: hover) and (pointer: fine)");
+const setPhys = () => document.documentElement.classList.toggle("phys", physQuery.matches && !reduced());
+setPhys();
+physQuery.addEventListener?.("change", setPhys);
+let pending = null, queued = false;
+document.addEventListener(
+  "pointermove",
+  (e) => {
+    if (!document.documentElement.classList.contains("phys")) return;
+    pending = e;
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      const ev = pending;
+      queued = false;
+      const el = ev.target.closest?.(".chip, .row");
+      if (el) {
+        const r = el.getBoundingClientRect();
+        const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+        const max = el.classList.contains("chip") ? 2 : 0.35;
+        el.style.setProperty("--mx", `${Math.round(x * 100)}%`);
+        el.style.setProperty("--my", `${Math.round(y * 100)}%`);
+        el.style.setProperty("--rx", `${((0.5 - y) * 2 * max).toFixed(2)}deg`);
+        el.style.setProperty("--ry", `${((x - 0.5) * 2 * max).toFixed(2)}deg`);
+      }
+      const btn = ev.target.closest?.(".btn:not(:disabled)");
+      if (btn) {
+        const r = btn.getBoundingClientRect();
+        const pull = (v, size) => Math.max(-3, Math.min(3, ((v - size / 2) / size) * 6));
+        btn.style.setProperty("--bx", `${pull(ev.clientX - r.left, r.width).toFixed(1)}px`);
+        btn.style.setProperty("--by", `${pull(ev.clientY - r.top, r.height).toFixed(1)}px`);
+      }
+    });
+  },
+  { passive: true },
+);
+// Released buttons spring back.
+document.addEventListener("pointerup", (e) => {
+  const btn = e.target.closest?.(".btn");
+  if (!btn) return;
+  btn.classList.add("spring");
+  setTimeout(() => btn.classList.remove("spring"), 450);
+});
+
 // ---------------------------------------------------------------- keyboard
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.defaultPrevented && document.body.classList.contains("focus-on") && !tour.on) {
+    if (state.open) togglePanel(state.open);
+    document.activeElement?.blur?.();
+    syncFocus();
+  }
   const typing = e.target.matches?.("input, textarea, select");
   if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
     const f = document.getElementById("filter");
