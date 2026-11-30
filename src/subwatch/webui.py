@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import secrets
+import shutil
+import tempfile
 import threading
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -113,6 +116,8 @@ def _row(s: Sub, today: date, sources: dict[str, list[str]]) -> dict:
         "tone": tone,
         "decision": decision_text(s, today) if s.category == "service" else "",
         "cancelled": cancelled,
+        "alert": bool(s.alert),
+        "usage": s.usage,
         "kept": s.kept,
         "saved": s.saved,
         "sources": sources.get(s.merchant, []),
@@ -127,7 +132,7 @@ def _calendar(report: Report, days: int = 30) -> list[dict]:
     for s in report.subs:
         if s.status not in ("active", "trial") or not s.amount:
             continue
-        loss = s.status == "trial" or s.usage == "unused"
+        loss = s.usage == "unused"
         d = s.next_renewal
         if s.status == "active" and d < today:
             d = today  # past its due date but inside the bank's posting lag
@@ -142,6 +147,9 @@ def _calendar(report: Report, days: int = 30) -> list[dict]:
                     "approx": s.approx,
                     "kind": kind,
                     "loss": loss,
+                    "state": s.status,
+                    "category": s.category,
+                    "usage": s.usage,
                     "key": s.key,
                 }
             )
@@ -158,6 +166,8 @@ def _calendar(report: Report, days: int = 30) -> list[dict]:
                     "approx": approx,
                     "kind": "credits",
                     "loss": True,
+                    "state": "active",
+                    "category": "service",
                     "key": None,
                 }
             )
@@ -239,6 +249,41 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.args, self.token, self.lock = args, token, threading.Lock()
         self.hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+        self.demo_dir: Path | None = None
+        self._real_home = os.environ.get("SUBWATCH_HOME")
+
+    def start_demo(self) -> None:
+        """Switch to a throwaway copy of the synthetic data. Every write lands in a temp folder
+        that stop_demo deletes; the real ~/.subwatch is never opened."""
+        from .synthetic import generate
+
+        with self.lock:
+            if self.demo_dir:
+                return
+            work = Path(tempfile.mkdtemp(prefix="subwatch-demo-"))
+            self.demo_dir = work
+            os.environ["SUBWATCH_HOME"] = str(work / "home")
+            today = cli.today_of(self.args)
+            generate(work / "data", today, noise=300)
+            events: list[Event] = []
+            for f in cli._files(work / "data"):
+                events += cli.scan_file(f)[0]
+            cli.add_events(events)
+            state = cli.load_state()
+            state["decisions"] = cli.demo_decisions(events, today)
+            state["ignore"] = ["naman v"]
+            cli.save_state(state)
+
+    def stop_demo(self) -> None:
+        with self.lock:
+            if not self.demo_dir:
+                return
+            if self._real_home is None:
+                os.environ.pop("SUBWATCH_HOME", None)
+            else:
+                os.environ["SUBWATCH_HOME"] = self._real_home
+            shutil.rmtree(self.demo_dir, ignore_errors=True)
+            self.demo_dir = None
 
     @property
     def port(self) -> int:
@@ -291,11 +336,18 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if not self._guard(True):
             return
-        if path != "/api/decision":
+        if path not in ("/api/decision", "/api/demo"):
             return self._json(404, {"error": "no such endpoint"})
         origin = self.headers.get("Origin")
         if origin and origin.removeprefix("http://") not in self.server.hosts:
             return self._json(403, {"error": "bad origin"})
+        if path == "/api/demo":
+            self.rfile.read(min(int(self.headers.get("Content-Length", "0") or 0), MAX_BODY))
+            try:
+                self.server.start_demo()
+            except (OSError, ValueError) as e:
+                return self._json(500, {"error": f"could not build the demo data: {e}"})
+            return self._state()
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self._json(415, {"error": "send JSON"})
         try:
@@ -312,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _snapshot(self) -> dict:
         report, _ = cli.current(self.server.args)
-        return snapshot(report, cli.load_events(), live=True)
+        return snapshot(report, cli.load_events(), live=True, demo=bool(self.server.demo_dir))
 
     def _state(self) -> None:
         try:
@@ -350,8 +402,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(args, port: int = 0, open_browser: bool = True) -> int:
     server = Server(args, secrets.token_urlsafe(32), port)
+    if getattr(args, "demo", False):
+        print("Building demo data ...", flush=True)
+        server.start_demo()
     url = f"http://127.0.0.1:{server.port}/#t={server.token}"
-    print(f"subwatch ui: {url}\nLocal only. Ctrl+C to stop.", flush=True)
+    print(
+        f"subwatch ui: {url}\nLocal only. Ctrl+C to stop."
+        + (" Demo data is deleted on exit." if server.demo_dir else ""),
+        flush=True,
+    )
     if open_browser:
         cli.webbrowser.open(url)
     try:
@@ -360,4 +419,5 @@ def serve(args, port: int = 0, open_browser: bool = True) -> int:
         pass
     finally:
         server.server_close()
+        server.stop_demo()
     return 0

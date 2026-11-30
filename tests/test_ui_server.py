@@ -1,6 +1,8 @@
 import argparse
 import http.client
 import json
+import os
+import tempfile
 import threading
 from datetime import date
 
@@ -118,3 +120,43 @@ def test_empty_home_reports_empty(tmp_path, monkeypatch):
 
 def _rows(server):
     return json.loads(call(server, "/api/state", headers=authed())[2])["groups"]["ledger"]
+
+
+def test_demo_needs_the_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("SUBWATCH_HOME", str(tmp_path / "none"))
+    srv = Server(argparse.Namespace(today=TODAY), TOKEN)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert call(srv, "/api/demo", "POST", {})[0] == 403
+        assert srv.demo_dir is None
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_demo_never_touches_the_real_home(tmp_path, monkeypatch):
+    sentinel = tmp_path / "realhome"
+    sentinel.mkdir()
+    monkeypatch.delenv("SUBWATCH_HOME", raising=False)
+    monkeypatch.setattr(cli.Path, "home", staticmethod(lambda: sentinel))
+    srv = Server(argparse.Namespace(today=TODAY, demo=True), TOKEN)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        status, _, body = call(srv, "/api/demo", "POST", {}, authed())
+        assert status == 200
+        snap = json.loads(body)
+        assert snap["demo"] and not snap["empty"]
+        work = srv.demo_dir
+        assert work and str(work).startswith(tempfile.gettempdir())
+        key = next(r["key"] for r in snap["groups"]["ledger"] if r["category"] == "service")
+        assert (
+            call(srv, "/api/decision", "POST", {"key": key, "choice": "keep"}, authed())[0] == 200
+        )
+        assert list(sentinel.iterdir()) == []  # nothing written under the real home
+        assert (work / "home" / "state.json").exists()
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        srv.stop_demo()
+    assert not work.exists()
+    assert "SUBWATCH_HOME" not in os.environ

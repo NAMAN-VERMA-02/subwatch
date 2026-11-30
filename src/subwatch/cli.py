@@ -387,6 +387,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("ui", parents=[common], help="the dashboard in your browser, with actions")
     p.add_argument("--port", type=int, default=0, metavar="N", help="port (a free one)")
     p.add_argument("--no-open", action="store_true", help="print the link, don't open it")
+    p.add_argument("--demo", action="store_true", help="use a temporary copy of synthetic data")
     p.set_defaults(fn=cmd_ui)
 
     p = sub.add_parser("daily", parents=[common], help="rescan, refresh .ics, toast (schedule it)")
