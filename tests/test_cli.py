@@ -41,7 +41,7 @@ def test_demo_runs_offline(home, tmp_path, monkeypatch, capsys):
     out = tmp_path / "dash.html"
     assert main(["demo", "--no-open", "--today", TODAY, "--out", str(out)]) == 0
     page = out.read_text(encoding="utf-8")
-    assert "Demo: synthetic data" in page and "Saved by cancelling" in page
+    assert "Nothing here is yours" in page and "subwatch-data" in page
     text = capsys.readouterr().out
     assert "You chose to cancel ChatGPT" in text
     assert not home.exists()  # the demo never touches your real state

@@ -91,6 +91,14 @@ def current(args):
     return detect(load_events(), today_of(args), settings(state, args)), state
 
 
+def decide(state: dict, merchant: str, choice: str, on: date) -> None:
+    """Record a review answer (keep, cancel, unused); `clear` forgets it."""
+    if choice == "clear":
+        state["decisions"].pop(merchant, None)
+    else:
+        state["decisions"][merchant] = {"choice": choice, "on": on.isoformat()}
+
+
 def resolve(name: str) -> str:
     return known_merchant(name) or normalise(name)
 
@@ -228,10 +236,10 @@ def cmd_review(args) -> int:
         if a == "q":
             break
         if a == "k":
-            state["decisions"][s.merchant] = {"choice": "keep", "on": today.isoformat()}
+            decide(state, s.merchant, "keep", today)
             print("  kept: no reminders until its next charge")
         elif a == "c":
-            state["decisions"][s.merchant] = {"choice": "cancel", "on": today.isoformat()}
+            decide(state, s.merchant, "cancel", today)
             link = CANCEL_LINKS.get(s.merchant)
             print(f"  cancel it here: {link}" if link else "  cancel it where you subscribed")
             print("  subwatch counts it as saved once the next due date passes with no charge")
@@ -241,7 +249,7 @@ def cmd_review(args) -> int:
             except EOFError:
                 since = ""
             on = date.fromisoformat(since) if since else today
-            state["decisions"][s.merchant] = {"choice": "unused", "on": on.isoformat()}
+            decide(state, s.merchant, "unused", on)
             print("  marked unused: wasted money now counts from that date")
     save_state(state)
     return 0
@@ -286,8 +294,14 @@ def cmd_daily(args) -> int:
     ns = argparse.Namespace(**{**vars(args), "ics": str(home() / "reminders.ics"), "notify": True})
     cmd_remind(ns)
     report, _ = current(args)
-    (home() / "dashboard.html").write_text(html(report), encoding="utf-8")
+    (home() / "dashboard.html").write_text(html(report, events=load_events()), encoding="utf-8")
     return 0
+
+
+def cmd_ui(args) -> int:
+    from .webui import serve
+
+    return serve(args, args.port, not args.no_open)
 
 
 def demo_decisions(events: list[Event], today: date) -> dict:
@@ -320,7 +334,7 @@ def cmd_demo(args) -> int:
     for r in build(report):
         print(f"{r.due:%d %b}  {r.text}")
     out = Path(args.out) if args.out else work / "dashboard.html"
-    out.write_text(html(report, demo=True), encoding="utf-8")
+    out.write_text(html(report, events=events, demo=True), encoding="utf-8")
     print(f"\nDemo on synthetic data (no real person). Dashboard: {out.resolve()}")
     if not args.no_open:
         webbrowser.open(out.resolve().as_uri())
@@ -369,6 +383,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--on", metavar="YYYY-MM-DD", help="when you decided (today)")
     p.add_argument("--price", type=float, metavar="RUPEES", help="price for a trial with none")
     p.set_defaults(fn=cmd_mark)
+
+    p = sub.add_parser("ui", parents=[common], help="the dashboard in your browser, with actions")
+    p.add_argument("--port", type=int, default=0, metavar="N", help="port (a free one)")
+    p.add_argument("--no-open", action="store_true", help="print the link, don't open it")
+    p.add_argument("--demo", action="store_true", help="use a temporary copy of synthetic data")
+    p.set_defaults(fn=cmd_ui)
 
     p = sub.add_parser("daily", parents=[common], help="rescan, refresh .ics, toast (schedule it)")
     p.set_defaults(fn=cmd_daily)
