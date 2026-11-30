@@ -658,17 +658,24 @@ function hero(mode) {
   return h(
     "section",
     { class: "hero", "aria-labelledby": "hero-h" },
-    h("div", { class: "hero-stamp", "aria-hidden": "true" }, h("span", {}, "subwatch"), h("small", {}, "checked · every rupee")),
-    h("p", { class: "hero-brand" }, "subwatch"),
-    h("h2", { class: "hero-mark", id: "hero-h" }, "Where is your ", h("em", {}, "₹"), " going?"),
-    h("p", { class: "hero-line" }, line),
-    h("div", { class: "hero-cta" }, a, b),
     h(
       "div",
-      { class: "hero-tags", "aria-hidden": "true" },
-      h("span", { class: "ht ht-trial" }, "Trial ends Tue · ₹399"),
-      h("span", { class: "ht ht-loss" }, "Unused 4 months · ₹649"),
-      h("span", { class: "ht ht-gain" }, "Cancelled · ₹23,598 a year"),
+      { class: "hero-copy" },
+      h("h2", { class: "hero-mark", id: "hero-h" }, "Where is your ", h("em", {}, "₹"), " going?"),
+      h("p", { class: "hero-line" }, line),
+      h("div", { class: "hero-cta" }, a, b),
+    ),
+    h(
+      "div",
+      { class: "hero-art", "aria-hidden": "true" },
+      h("div", { class: "hero-stamp" }, h("span", {}, "subwatch"), h("small", {}, "checked · every rupee")),
+      h(
+        "div",
+        { class: "hero-tags" },
+        h("span", { class: "ht ht-trial" }, "Trial ends Tue · ₹399"),
+        h("span", { class: "ht ht-loss" }, "Unused 4 months · ₹649"),
+        h("span", { class: "ht ht-gain" }, "Cancelled · ₹23,598 a year"),
+      ),
     ),
   );
 }
