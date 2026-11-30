@@ -50,6 +50,8 @@ Import `reminders.ics` into Google Calendar and your phone does the alerting. Ev
 **Optional, fresh email without Takeout:** `subwatch scan --imap you@gmail.com` reads Gmail over IMAP with an [app password](https://myaccount.google.com/apppasswords). It is read-only and fetches only receipts, trials and logins since the last run. The password comes from `SUBWATCH_IMAP_PASSWORD` or a prompt and is never stored. This is the only part of subwatch that uses the network, and it talks only to Gmail.
 
 ### In the browser
+Try it without your data: `subwatch ui --demo` builds a temporary copy of the synthetic data, lets you use Keep and Cancel on it, and deletes it when you stop the server. The dashboard also opens a short tour on first visit; the `?` button reopens it.
+
 `subwatch ui` serves the dashboard on `127.0.0.1` and opens it with a one-time token in the link. The page has a sentence with your monthly total, a 30-day strip of charges and trial ends, and a ledger sorted by yearly cost. Cancel shows the steps (and the manage link when subwatch has one), and confirming records the same decision as `subwatch review`. It cannot cancel anything with the service for you.
 
 The server rejects requests without the token or with a foreign `Host` header, serves only its own `ui/` files, and loads no fonts or scripts from the network. `report --html` and `demo` write the same page as one self-contained file, with the buttons switched off.
