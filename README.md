@@ -84,6 +84,9 @@ macOS/Linux (crontab):
 Options: `--today`, `--unused-days N` (default 30), `--usd-rate` (default 95), `--forex-markup` (default 3.5%).
 
 ## How it works
+
+![subwatch pipeline drawn as a night city: Inbox → Parse → Detect → Usage → Money → Report](docs/pipeline.svg)
+
 - **Parsing** (`parse.py`) turns each SMS or email into an event: charge, trial, AutoPay mandate, RBI pre-debit notice (banks must send one 24h before a recurring debit), usage, or API credit top-up.
   - It knows HDFC, ICICI, SBI, Axis and Kotak alert styles, `PAYU*`/`RAZ*`-style descriptors, UPI handles, USD card charges, and dd/mm vs mm/dd dates.
   - Payment OTPs, refunds, credits, card-bill payments, UPI Lite top-ups and marketing mail are skipped.
